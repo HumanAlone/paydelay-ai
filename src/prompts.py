@@ -20,7 +20,7 @@ SYSTEM_PROMPT = (
     "PAYMENT_COMMENT_CONFLICT — «комментарий об оплате расходится с банком», "
     "DOCUMENTS_NOT_CONFIRMED — «комплект документов не подтверждён», UNKNOWN_NOMINAL — «нет номинала»). "
     "Формат ответа: строго одна JSON-строка без пояснений: "
-    "{\"explanation\": \"... одно-два предложения на русском ...\"}. "
+    '{"explanation": "... одно-два предложения на русском ..."}. '
     "Не добавляй ничего вне JSON."
 )
 
@@ -34,15 +34,20 @@ def _fmt(value):
 
 
 def build_messages(fact: dict) -> list[dict[str, str]]:
+    """Собирает системный+пользовательский промпт ТОЛЬКО из факта-строки заявки и текстов привязанных комментариев (не из сырых коллекций)."""
     lines = [
         "Факт по заявке (детерминированный движок, числа верные):",
         "request_number: " + _fmt(fact.get("request_number")),
         "client: " + _fmt(fact.get("client")),
         "nominal_minor: " + _fmt(fact.get("nominal_minor")),
-        "client_payments_minor (подтверждённые CLIENT_PAYMENT, дедуп по event_id): " + _fmt(fact.get("client_payments_minor")),
-        "factor_funding_minor (подтверждённые FACTOR_FUNDING): " + _fmt(fact.get("factor_funding_minor")),
-        "client_debt_minor (номинал минус подтверждённые платежи; unknown если нет номинала): " + _fmt(fact.get("client_debt_minor")),
-        "uncovered_own_minor (долг минус подтверждённое фондирование; unknown если нет номинала): " + _fmt(fact.get("uncovered_own_minor")),
+        "client_payments_minor (подтверждённые CLIENT_PAYMENT, дедуп по event_id): "
+        + _fmt(fact.get("client_payments_minor")),
+        "factor_funding_minor (подтверждённые FACTOR_FUNDING): "
+        + _fmt(fact.get("factor_funding_minor")),
+        "client_debt_minor (номинал минус подтверждённые платежи; unknown если нет номинала): "
+        + _fmt(fact.get("client_debt_minor")),
+        "uncovered_own_minor (долг минус подтверждённое фондирование; unknown если нет номинала): "
+        + _fmt(fact.get("uncovered_own_minor")),
         "days_overdue: " + _fmt(fact.get("days_overdue")),
         "documents_confirmed: " + _fmt(fact.get("documents_confirmed")),
         "payment_comment_conflict: " + _fmt(fact.get("payment_comment_conflict")),
@@ -63,7 +68,7 @@ def build_messages(fact: dict) -> list[dict[str, str]]:
         lines.append("Привязанные комментарии: нет")
     lines.append(
         "Напиши аналитическое объяснение следующей очереди действий строго по этим фактам. "
-        "Ответ — только одна JSON-строка: {\"explanation\": \"...\"}."
+        'Ответ — только одна JSON-строка: {"explanation": "..."}.'
     )
     return [
         {"role": "system", "content": SYSTEM_PROMPT},

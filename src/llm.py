@@ -35,10 +35,12 @@ def _default_dotenv() -> Path:
 
 
 def _default_cache_path() -> Path:
-    return _project_root() / CACHE_FILENAME
+    """Путь кэша по умолчанию: <проект>/results/ai_cache.json (создаётся при записи)."""
+    return _project_root() / "results" / CACHE_FILENAME
 
 
 def load_config(dotenv_path: Optional[str] = None) -> dict[str, str]:
+    """Читает .env корня проекта (если есть) и возвращает CLOUDRU_API_KEY / CLOUDRU_BASE_URL / MODEL."""
     p = Path(dotenv_path) if dotenv_path else _default_dotenv()
     if p.exists() and load_dotenv is not None:
         try:
@@ -53,7 +55,9 @@ def load_config(dotenv_path: Optional[str] = None) -> dict[str, str]:
 
 
 def _cache_key(model: str, messages: list[dict[str, Any]]) -> str:
-    payload = json.dumps({"model": model, "messages": messages}, ensure_ascii=False, sort_keys=True)
+    payload = json.dumps(
+        {"model": model, "messages": messages}, ensure_ascii=False, sort_keys=True
+    )
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
@@ -69,10 +73,14 @@ def load_cache(cache_path: Optional[str] = None) -> dict[str, str]:
 
 
 def save_cache(cache: dict[str, str], cache_path: Optional[str] = None) -> None:
+    """Атомарно пишет кэш ответов (tmp → rename), создавая папку results при необходимости."""
     p = Path(cache_path) if cache_path else _default_cache_path()
+    p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_suffix(".tmp")
     try:
-        tmp.write_text(json.dumps(cache, ensure_ascii=False, indent=2), encoding="utf-8")
+        tmp.write_text(
+            json.dumps(cache, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
         tmp.replace(p)
     except Exception:
         pass
@@ -81,14 +89,20 @@ def save_cache(cache: dict[str, str], cache_path: Optional[str] = None) -> None:
 def _is_offline(cfg: Optional[dict[str, str]] = None) -> bool:
     cfg = cfg or load_config()
     key = (cfg.get("api_key") or "").strip()
-    return os.getenv("PAYDELAY_AI_OFFLINE") == "1" or not key or key in {"YOUR_API_KEY", "None"}
+    return (
+        os.getenv("PAYDELAY_AI_OFFLINE") == "1"
+        or not key
+        or key in {"YOUR_API_KEY", "None"}
+    )
 
 
 def get_client(cfg: Optional[dict[str, str]] = None):
     if not _OPENAI_AVAILABLE:
         raise ImportError("openai/python-dotenv не установлены; ИИ-слой недоступен")
     if _is_offline(cfg):
-        raise RuntimeError("CLOUDRU_API_KEY пустой/placeholder или PAYDELAY_AI_OFFLINE=1: ИИ-вызов отключён, движок отдаёт суммы")
+        raise RuntimeError(
+            "CLOUDRU_API_KEY пустой/placeholder или PAYDELAY_AI_OFFLINE=1: ИИ-вызов отключён, движок отдаёт суммы"
+        )
     cfg = cfg or load_config()
     return OpenAI(api_key=cfg["api_key"], base_url=cfg["base_url"])
 
@@ -107,7 +121,9 @@ def call_gigachat(
     cfg = load_config()
     model = model or cfg["model"]
     if _is_offline(cfg):
-        raise RuntimeError("ИИ-вызов отключён (нет ключа или PAYDELAY_AI_OFFLINE=1): движок отдаёт суммы")
+        raise RuntimeError(
+            "ИИ-вызов отключён (нет ключа или PAYDELAY_AI_OFFLINE=1): движок отдаёт суммы"
+        )
     cache = load_cache(cache_path)
     key = _cache_key(model, messages)
     if key in cache:
@@ -129,13 +145,21 @@ def call_gigachat(
 
 
 def make_llm_fn(
-    *, model: Optional[str] = None, cache_path: Optional[str] = None, client: Optional[Any] = None
+    *,
+    model: Optional[str] = None,
+    cache_path: Optional[str] = None,
+    client: Optional[Any] = None,
 ) -> Callable[[list[dict[str, Any]]], str]:
     """Возвращает функцию (messages) -> str для передачи в ai.enrich_report."""
 
     def _fn(messages: list[dict[str, Any]]) -> str:
         return call_gigachat(
-            messages, model=model, cache_path=cache_path, client=client, max_tokens=700, temperature=0.0
+            messages,
+            model=model,
+            cache_path=cache_path,
+            client=client,
+            max_tokens=700,
+            temperature=0.0,
         )
 
     return _fn

@@ -223,7 +223,5 @@ __marimo__/
 # User
 .clineignore
 
-# paydelay: generated (deterministic engine output) and AI response cache — never commit
-report.json
-ai_cache.json
-ai_cache.json.tmp
+# paydelay: сгенерированные результаты прогона — никогда не коммитить
+results/

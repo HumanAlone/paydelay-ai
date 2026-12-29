@@ -8,11 +8,29 @@ from src.models import Snapshot
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Детерминированный слой paydelay-ai (+ опциональный ИИ-слой)")
-    parser.add_argument("input", nargs="?", default="data/Заявки.json", help="JSON-снимок (5 коллекций)")
-    parser.add_argument("-o", "--output", default="report.json", help="Файл отчёта")
-    parser.add_argument("--ai", action="store_true", help="Включить ИИ-объяснения (GigaChat). Без ключа/сети — мягкий fallback с флагом AI_UNAVAILABLE.")
-    parser.add_argument("--cache", default=None, help="Путь к кэшу ответов модели (по умолчанию ai_cache.json в корне проекта)")
+    """CLI-точка входа: читает JSON-снимок, считает детерминированный отчёт и пишет его в results/report.json (по умолчанию); при --ai/--cache обогащает строки текстами модели."""
+    parser = argparse.ArgumentParser(
+        description="Детерминированный слой paydelay-ai (+ опциональный ИИ-слой)"
+    )
+    parser.add_argument(
+        "input", nargs="?", default="data/Заявки.json", help="JSON-снимок (5 коллекций)"
+    )
+    parser.add_argument(
+        "-o",
+        "--output",
+        default="results/report.json",
+        help="Файл отчёта (по умолчанию results/report.json)",
+    )
+    parser.add_argument(
+        "--ai",
+        action="store_true",
+        help="Включить ИИ-объяснения (GigaChat). Без ключа/сети — мягкий fallback с флагом AI_UNAVAILABLE.",
+    )
+    parser.add_argument(
+        "--cache",
+        default=None,
+        help="Путь к кэшу ответов модели (по умолчанию results/ai_cache.json)",
+    )
     args = parser.parse_args(argv)
 
     inp = Path(args.input)
@@ -34,6 +52,7 @@ def main(argv: list[str] | None = None) -> int:
         else:
             enrich_report(report, enable_llm=True, cache_path=args.cache)
 
+    out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
     s = report["summary"]
     line_parts = [

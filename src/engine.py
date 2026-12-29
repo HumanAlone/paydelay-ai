@@ -14,11 +14,13 @@ ACTION_CONTACT_CLIENT = "связаться с клиентом по оплат�
 
 
 def _is_stale(checked_at, source_status):
+    """Актуален ли источник: True, если (checked_at - source_as_of) > 3600 c или status != "OK"; также возвращает дельту в секундах."""
     delta = (checked_at - source_status.source_as_of).total_seconds()
     return (delta > STALE_THRESHOLD_SECONDS or source_status.status != "OK"), int(delta)
 
 
 def _documents_confirmed(docs, accepts_etrn):
+    """Подтверждён ли обязательный комплект: RECEIVED по любому документу заявки ИЛИ etrn_status COMPLETED при accepts_completed_etrn."""
     for d in docs:
         if d.delivery_set_status == "RECEIVED":
             return True
@@ -28,6 +30,7 @@ def _documents_confirmed(docs, accepts_etrn):
 
 
 def _payment_conflict(texts, client_debt_numeric):
+    """Есть ли конфликт: числовой долг клиента > 0 и хотя бы один привязанный комментарий про оплату (ключевые слова) — банк этого не подтверждает."""
     if client_debt_numeric is None or client_debt_numeric <= 0:
         return False
     for t in texts:
@@ -38,10 +41,12 @@ def _payment_conflict(texts, client_debt_numeric):
 
 
 def _render_amount(value):
+    """Значение или литерал "unknown", если значение None (нет номинала — «неизвестно», не «ноль»)."""
     return value if value is not None else UNKNOWN
 
 
 def analyze(snapshot) -> dict:
+    """Весь детерминированный проход: актуальность источников → дедуп платежей → подтверждение документов → связывание комментариев → долги/флаги → дерево решений → отчёт schema 2.0 (без сети и ИИ)."""
     checked_at = snapshot.checked_at
     checked_date = checked_at.date()
 

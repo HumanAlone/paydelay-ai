@@ -14,7 +14,9 @@ from .llm import call_gigachat, load_config
 from .prompts import build_messages, parse_explanation
 
 
-def _make_default_llm(cache_path: Optional[str]) -> Callable[[list[dict[str, str]]], str]:
+def _make_default_llm(
+    cache_path: Optional[str],
+) -> Callable[[list[dict[str, str]]], str]:
     def _fn(messages: list[dict[str, str]]) -> str:
         return call_gigachat(messages, cache_path=cache_path)
 
