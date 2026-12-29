@@ -16,12 +16,12 @@
 ## Запуск
 
 ```powershell
-# окружение уже есть: .venv (python 3.13), зависимости — requirements.txt (UTF-16 BOM, это нормально)
-.venv\Scripts\python.exe main.py                        # детерминированный прогон → results/report.json, без сети
-.venv\Scripts\python.exe main.py --ai                  # + ИИ-объяснения (GigaChat), кэш по умолчанию results\ai_cache.json
-.venv\Scripts\python.exe main.py --cache .\results\ai_cache.json   # --cache включает ИИ-слой (эквивалент --ai + путь кэша)
-$env:PAYDELAY_AI_OFFLINE='1'; .venv\Scripts\python.exe main.py --ai  # офлайн-режим: ноль сетевых вызовов, все строки fallback + AI_UNAVAILABLE, exit 0
-.venv\Scripts\python.exe main.py 'data\Устаревшие данные.json' -o results\report_stale.json  # прогон фикстуры устаревшего банка (кириллицу в argv PowerShell может искажать — надёжнее писать путь в скрипте)
+# окружение: .venv (python 3.13), зависимости — requirements.txt
+.venv\Scripts\python.exe main.py                                                             # детерминированный прогон → results/report.json, без сети
+.venv\Scripts\python.exe main.py --ai                                                        # + ИИ-объяснения (GigaChat), кэш по умолчанию results\ai_cache.json
+.venv\Scripts\python.exe main.py --cache .\results\ai_cache.json                             # --cache включает ИИ-слой (эквивалент --ai + путь кэша)
+$env:PAYDELAY_AI_OFFLINE='1'; .venv\Scripts\python.exe main.py --ai                          # офлайн-режим: ноль сетевых вызовов, все строки fallback + AI_UNAVAILABLE, exit 0
+.venv\Scripts\python.exe main.py 'data\Устаревшие данные.json' -o results\report_stale.json  # прогон фикстуры устаревшего банка
 ```
 
 Примечание про кириллицу в argv: PowerShell может искажать кириллические аргументы (`data\Заявки.json` из командной строки). Поэтому путь по умолчанию зашит в `main.py` литералом UTF-8 — так он читается корректно.
@@ -43,30 +43,29 @@ $env:PAYDELAY_AI_OFFLINE='1'; .venv\Scripts\python.exe main.py --ai  # офла�
 
 ```
 paydelay-ai/
-├── data/                        # входные снимки: Заявки.json (основной), Устаревшие данные.json (старый банк)
+├── 📁data/                     # входные данные: Заявки.json (основной), Устаревшие данные.json (старый банк)
 │   ├── Заявки.json
 │   └── Устаревшие данные.json
-├── results/                     # генерируется прогоном (gitignored)
-│   ├── report.json              # отчёт schema 2.0
-│   └── ai_cache.json            # кэш ответов модели — идемпотентность повторов, не коммитить
-├── src/
+├── 📁results/                  # генерируется прогоном
+│   ├── report.json              # отчёт schema
+│   └── ai_cache.json            # кэш ответов модели — идемпотентность повторов
+├── 📁src/
 │   ├── __init__.py
 │   ├── engine.py                # детерминированное ядро: деньги/документы/актуальность/дерево решений (без сети)
-│   ├── models.py                # pydantic: все 5 коллекций
+│   ├── models.py                # модели pydantic для 5 коллекций
 │   ├── prompts.py               # промпт одной заявки (факт-строка + привязанные комментарии, не сырые коллекции)
 │   ├── llm.py                   # GigaChat-вызов, офлайн-гард до сети/кэша, идемпотентный кэш
 │   └── ai.py                    # enrich_report: model/fallback/AI_UNAVAILABLE, пересчёт summary
 ├── main.py                      # CLI: -o results/report.json, --ai, --cache (--cache включает ИИ)
-├── .env.example                 # шаблон конфигурации (YOUR_API_KEY)
-├── .env                         # CLOUDRU_API_KEY / CLOUDRU_BASE_URL / MODEL (в git не идёт)
+├── .env.example                 # шаблон конфигурации
 ├── requirements.txt
-├── .gitignore                   # results/, .venv, .env, pycache
-├── README.md
-└── ARCHITECTURE.md
+├── .gitignore                   # гитигнор
+├── README.md                    # ридми
+└── ARCHITECTURE.md              # архитектура
 ```
 
 ## Идемпотентность и офлайн
 
 - Без `--ai` прогон байт-идемпотентен: никаких сетевых вызовов, `results/report.json` идентичен при повторе.
-- С `--ai` ответы модели пишутся в кэш по sha256(промпт+модель); повторный запуск читает кэш — сеть не дёргается повторно (идемпотентность по выводу, время не гарантировано для cache-miss: таймаут по умолчанию 20 с).
+- С `--ai` ответы модели пишутся в кэш по sha256 (промпт+модель); повторный запуск читает кэш — сеть не дёргается повторно (идемпотентность по выводу, время не гарантировано для cache-miss: таймаут по умолчанию 20 с).
 - Без ключа, с placeholder-ключом или `PAYDELAY_AI_OFFLINE=1` модель не вызывается вовсе: `ai_source: fallback`, флаг `AI_UNAVAILABLE`, `needs_human_check=True`, exit 0. Детерминированные суммы не меняются.
