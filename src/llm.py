@@ -99,7 +99,7 @@ def call_gigachat(
     model: Optional[str] = None,
     max_tokens: int = 700,
     temperature: float = 0.0,
-    timeout: float = 60.0,
+    timeout: float = 20.0,
     cache_path: Optional[str] = None,
     client: Optional[Any] = None,
 ) -> str:

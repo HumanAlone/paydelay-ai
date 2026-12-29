@@ -18,10 +18,15 @@ def main(argv: list[str] | None = None) -> int:
     inp = Path(args.input)
     out = Path(args.output)
 
+    # Кэш имеет смысл только при включённом ИИ: --cache подразумевает --ai
+    enable_llm = args.ai or bool(args.cache)
+    if args.cache and not args.ai:
+        print("примечание: --cache включает ИИ-слой (--ai)", file=sys.stderr)
+
     snapshot = Snapshot.model_validate_json(inp.read_text(encoding="utf-8"))
     report = analyze(snapshot)
 
-    if args.ai:
+    if enable_llm:
         try:
             from src.ai import enrich_report
         except Exception as exc:  # pragma: no cover
@@ -41,9 +46,8 @@ def main(argv: list[str] | None = None) -> int:
         f"bank_stale_requests: {s['bank_stale_requests']}",
         f"needs_human_check: {s['needs_human_check']}",
         f"unlinked_comments: {s['unlinked_comments']}",
+        f"ai_source: {s.get('ai_source_counts', {})}",
     ]
-    if "ai_source_counts" in s:
-        line_parts.append(f"ai_source: {s['ai_source_counts']}")
     print(", ".join(line_parts))
     return 0
 
