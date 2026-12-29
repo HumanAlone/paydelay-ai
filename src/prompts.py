@@ -77,7 +77,7 @@ def build_messages(fact: dict) -> list[dict[str, str]]:
 
 
 def parse_explanation(text: str) -> str:
-    """Достаёт explanation из JSON-ответа модели; при невалидном JSON — сам текст целиком."""
+    """Достаёт explanation из JSON-ответа модели; при невалидном JSON или отсутствии поля — пустая строка (уйдёт в fallback). Длина ограничена MAX_EXPLANATION_CHARS."""
     import json as _json
 
     if not text:
@@ -85,7 +85,7 @@ def parse_explanation(text: str) -> str:
     try:
         parsed = _json.loads(text)
         if isinstance(parsed, dict) and isinstance(parsed.get("explanation"), str):
-            return parsed["explanation"].strip()
+            return parsed["explanation"].strip()[:MAX_EXPLANATION_CHARS]
     except Exception:
         pass
-    return text.strip()
+    return ""

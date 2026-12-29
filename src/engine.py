@@ -14,13 +14,15 @@ ACTION_CONTACT_CLIENT = "связаться с клиентом по оплат�
 
 
 def _is_stale(checked_at, source_status):
-    """Актуален ли источник: True, если (checked_at - source_as_of) > 3600 c или status != "OK"; также возвращает дельту в секундах."""
+    """Актуален ли источник: True, если source_as_of в будущем относительно checked_at, (checked_at - source_as_of) > 3600 c или status != "OK"; также возвращает дельту в секундах."""
     delta = (checked_at - source_status.source_as_of).total_seconds()
+    if source_status.source_as_of > checked_at:
+        return True, int(delta)  # FUTURE_SOURCE: часы источника убежали вперёд
     return (delta > STALE_THRESHOLD_SECONDS or source_status.status != "OK"), int(delta)
 
 
 def _documents_confirmed(docs, accepts_etrn):
-    """Подтверждён ли обязательный комплект: RECEIVED по любому документу заявки ИЛИ etrn_status COMPLETED при accepts_completed_etrn."""
+    """Подтверждён ли обязательный комплект: RECEIVED по любому документу заявки ИЛИ etrn_status COMPLETED при accepts_completed_etrn. Единственная точка проверки комплекта (унификация)."""
     for d in docs:
         if d.delivery_set_status == "RECEIVED":
             return True
@@ -52,6 +54,7 @@ def analyze(snapshot) -> dict:
 
     source_report = {}
     stale_sources = {}
+    future_sources = set()
     for name, s in snapshot.sources.items():
         stale, seconds = _is_stale(checked_at, s)
         source_report[name] = {
@@ -60,11 +63,14 @@ def analyze(snapshot) -> dict:
             "captured_at": s.captured_at.isoformat(),
             "stale_seconds": seconds,
             "stale": stale,
+            "future_source": s.source_as_of > checked_at,
         }
         if stale:
             stale_sources[name] = seconds
+        if s.source_as_of > checked_at:
+            future_sources.add(name)
     bank_stale = BANK_SOURCE in stale_sources
-
+    bank_future = BANK_SOURCE in future_sources
     requests = list(snapshot.requests)
     req_by_uuid = {r.request_uuid: r for r in requests}
     number_groups = Counter(r.request_number for r in requests)
@@ -96,9 +102,9 @@ def analyze(snapshot) -> dict:
         docs_by_request[d.request_uuid].append(d)
     for r in requests:
         for d in docs_by_request.get(r.request_uuid, []):
-            if d.delivery_set_status == "RECEIVED":
-                doc_confirming[r.request_uuid].append(d.record_id)
-            elif d.etrn_status == "COMPLETED" and r.accepts_completed_etrn:
+            if d.delivery_set_status == "RECEIVED" or (
+                d.etrn_status == "COMPLETED" and r.accepts_completed_etrn
+            ):
                 doc_confirming[r.request_uuid].append(d.record_id)
 
     comments_by_request = defaultdict(list)
@@ -137,7 +143,6 @@ def analyze(snapshot) -> dict:
     count_needs_human = 0
     count_bank_stale_requests = 0
     count_docs_confirmed = 0
-
     for r in requests:
         nominal = r.nominal_minor
         debt_num = (
@@ -165,7 +170,6 @@ def analyze(snapshot) -> dict:
         request_bank_stale = bank_stale and r.request_uuid in request_has_bank_events
         if request_bank_stale:
             count_bank_stale_requests += 1
-
         doubt_flags = []
         if nominal is None:
             doubt_flags.append("UNKNOWN_NOMINAL")
@@ -173,6 +177,8 @@ def analyze(snapshot) -> dict:
             doubt_flags.append("DUPLICATE_NUMBER")
         if request_bank_stale:
             doubt_flags.append("STALE_BANK_SOURCE")
+        if bank_future and r.request_uuid in request_has_bank_events:
+            doubt_flags.append("FUTURE_BANK_SOURCE")
         if not docs_confirmed and uncovered_num is not None and uncovered_num > 0:
             doubt_flags.append("DOCUMENTS_NOT_CONFIRMED")
         if payment_conflict:
@@ -186,8 +192,9 @@ def analyze(snapshot) -> dict:
             action = ACTION_CHECK_HUMAN
             explanation = "Сумма заявки неизвестна: невозможно посчитать долг — передать сотруднику на проверку."
         elif uncovered_num is not None and uncovered_num <= 0:
+            # ACTION_NO_URGENT: полное покрытие долга (факторинг/платежи), независимо от срока оплаты.
             action = ACTION_NO_URGENT
-            explanation = "Собственные деньги полностью покрыты; срочное действие в этой очереди не требуется."
+            explanation = "Долг покрыт подтверждённым фондированием фактора и/или платежами; срочное действие в этой очереди не требуется."
         elif not docs_confirmed:
             action = ACTION_REQUEST_DOCS
             explanation = "Получение обязательных документов не подтверждено — запросить документы."
@@ -200,7 +207,6 @@ def analyze(snapshot) -> dict:
         else:
             action = ACTION_NO_URGENT
             explanation = "Срок оплаты ещё не наступил; срочное действие в этой очереди не требуется."
-
         if request_bank_stale:
             explanation = (
                 "Банковские сведения устарели (источник '%s'): денежные суммы не подтверждены. "
@@ -266,10 +272,13 @@ def analyze(snapshot) -> dict:
             "duplicate_number_requests": count_duplicate_number_requests,
             "duplicate_number_groups": len(duplicated_numbers),
             "stale_sources": len(stale_sources),
+            "future_sources": len(future_sources),
             "bank_source_stale": bank_stale,
             "bank_stale_requests": count_bank_stale_requests,
             "documents_confirmed": count_docs_confirmed,
             "needs_human_check": count_needs_human,
+            "needs_human_check_engine": count_needs_human,
+            "needs_human_check_ai": 0,
             "unlinked_comments": len(unlinked_comments),
             "ai_source_counts": {"none": len(requests)},
             "ai_explanations_model": 0,

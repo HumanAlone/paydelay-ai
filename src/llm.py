@@ -16,9 +16,9 @@ try:
     from openai import OpenAI
 
     _OPENAI_AVAILABLE = True
-except ImportError:  # pragma: no cover
-    load_dotenv = None  # type: ignore
-    OpenAI = None  # type: ignore
+except ImportError:
+    load_dotenv = None
+    OpenAI = None
     _OPENAI_AVAILABLE = False
 
 BASE_URL_DEFAULT = "https://foundation-models.api.cloud.ru/v1"

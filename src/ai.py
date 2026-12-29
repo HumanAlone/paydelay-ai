@@ -1,16 +1,21 @@
-"""ИИ-обогащение детерминированного отчёта (слой «позже» из плана).
+"""ИИ-слой: вызов GigaChat (OpenAI-совместимый клиент) + идемпотентный кэш.
 
-Детерминированное ядро (engine.analyze) остаётся единственным источником чисел.
-Этот модуль лишь добавляет к каждой строке отчёта ai_explanation: текст модели,
-построенный строго из факта-строки + привязанных комментариев (не из сырых коллекций).
-Если модель недоступна/сбой/пустой ответ — ai_explanation=None, ai_source="fallback",
-ставится флаг AI_UNAVAILABLE и needs_human_check=True (движок отдаёт свои суммы).
-Идемпотентность повторного запуска — кэш ответов в ai_cache.json (ключи sha256 промпта).
+Модуль не выполняет сетевых вызовов при импорте; работает и без установленного openai.
+PAYDELAY_AI_OFFLINE=1 / пустой ключ / placeholder → RuntimeError до чтения кэша и до сети.
+
+enrich_report(report, enable_llm, cache_path, llm_fn):
+    Для каждой строки строит промпт (только факт-строка заявки + тексты привязанных комментариев).
+    Успех → ai_explanation=text, ai_source=model.
+    Пустой ответ/сбой/исключение → ai_explanation=None, ai_source=fallback, флаг AI_UNAVAILABLE.
+    Счётчики в summary разделены:
+        needs_human_check_engine — движок (нет номинала / устаревший банк)
+        needs_human_check_ai — только отказ ИИ (AI_UNAVAILABLE)
+        needs_human_check — объединение обоих; остаётся в JSON для обратной совместимости (в stdout main.py печатает только два раздельных счётчика, не объединение)
 """
 
 from typing import Callable, Optional
 
-from .llm import call_gigachat, load_config
+from .llm import call_gigachat
 from .prompts import build_messages, parse_explanation
 
 
@@ -61,10 +66,18 @@ def enrich_report(
         if row.get("needs_human_check"):
             needs_human += 1
     summary = report.setdefault("summary", {})
+    ai_unavailable_count = sum(
+        1
+        for row in report.get("requests", [])
+        if "AI_UNAVAILABLE" in row.get("doubt_flags", [])
+    )
     summary["ai_source_counts"] = counts
     summary["ai_explanations_model"] = counts.get("model", 0)
     summary["ai_explanations_fallback"] = counts.get("fallback", 0)
-    summary["needs_human_check"] = needs_human
+    summary["needs_human_check_ai"] = ai_unavailable_count
+    summary["needs_human_check"] = (
+        needs_human  # объединение: движок (nominal None / bank stale) ИЛИ отказ ИИ
+    )
     return report
 
 
