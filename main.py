@@ -1,0 +1,52 @@
+import argparse
+import json
+import sys
+from pathlib import Path
+
+from src.engine import analyze
+from src.models import Snapshot
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Детерминированный слой paydelay-ai (+ опциональный ИИ-слой)")
+    parser.add_argument("input", nargs="?", default="data/Заявки.json", help="JSON-снимок (5 коллекций)")
+    parser.add_argument("-o", "--output", default="report.json", help="Файл отчёта")
+    parser.add_argument("--ai", action="store_true", help="Включить ИИ-объяснения (GigaChat). Без ключа/сети — мягкий fallback с флагом AI_UNAVAILABLE.")
+    parser.add_argument("--cache", default=None, help="Путь к кэшу ответов модели (по умолчанию ai_cache.json в корне проекта)")
+    args = parser.parse_args(argv)
+
+    inp = Path(args.input)
+    out = Path(args.output)
+
+    snapshot = Snapshot.model_validate_json(inp.read_text(encoding="utf-8"))
+    report = analyze(snapshot)
+
+    if args.ai:
+        try:
+            from src.ai import enrich_report
+        except Exception as exc:  # pragma: no cover
+            print("ИИ-слой недоступен, продолжение без него:", exc, file=sys.stderr)
+        else:
+            enrich_report(report, enable_llm=True, cache_path=args.cache)
+
+    out.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+    s = report["summary"]
+    line_parts = [
+        f"requests: {s['total_requests']}",
+        f"with_action: {s['requests_with_action']}",
+        f"overdue: {s['overdue']}",
+        f"missing_nominal: {s['missing_nominal']}",
+        f"duplicate_numbers: {s['duplicate_number_requests']}",
+        f"stale_sources: {s['stale_sources']}",
+        f"bank_stale_requests: {s['bank_stale_requests']}",
+        f"needs_human_check: {s['needs_human_check']}",
+        f"unlinked_comments: {s['unlinked_comments']}",
+    ]
+    if "ai_source_counts" in s:
+        line_parts.append(f"ai_source: {s['ai_source_counts']}")
+    print(", ".join(line_parts))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
